@@ -1,0 +1,222 @@
+/* Chapter 2 — Introduction to real-time systems (syllabus pp. 7–22).
+ * Written as a rigorous paraphrase; definition/lemma numbers follow the syllabus.
+ */
+(function () {
+  const R = String.raw;
+  RT.chapters[2] = {
+    id: 2,
+    title: 'Introduction to real-time systems',
+    pages: [7, 22],
+    minutes: 75,
+    goals: [
+      'say precisely what makes a system <i>real-time</i> (correctness in value <b>and</b> time), and tell hard, firm and soft apart',
+      R`model a workload as jobs $\langle a,e,d\rangle$ and periodic or sporadic tasks $\tau_i=(O_i,C_i,D_i,T_i)$, and compute job $J_{i,k}$ parameters`,
+      'compute utilisation, classify deadlines (implicit ⊂ constrained ⊂ arbitrary) and offsets (synchronous or asynchronous)',
+      'build FTP and EDF schedules by hand in the syllabus diagram notation, and read off response times',
+      R`distinguish necessary, sufficient and exact conditions, and <b>prove</b> that $U(\tau)\le 1$ is necessary`,
+      'explain DAL levels, why WCET must be a safe bound, and the role of redundancy',
+    ],
+    prereq: 'basic OS notions (process, CPU, preemption) and proof by contradiction.',
+
+    sections: [
+      {
+        id: '2.1', title: 'Real-time systems', page: 7,
+        blocks: [
+          { p: R`Computers relate to time in two very different ways. In an ordinary program, time is a <b>performance metric</b>: finishing sooner is better, but finishing later is not <i>wrong</i>. A sprinter is the picture: 9.58 s beats 10.2 s, yet both runs are valid. In a real-time program, time is a <b>physical constraint</b>: the result must arrive inside a window imposed by the outside world. A high jumper must take off at the right instant. Too early or too late is a failed jump, however strong the athlete.` },
+          { key: { label: 'Key idea: real-time ≠ fast', body: R`Speed helps, but it is neither necessary nor sufficient. What real-time systems need is <b>predictability</b>: being able to show <i>before</i> run time that every hard (or <i>critical</i>) timing requirement will be met. The question changes from "how fast can we compute?" to "can we <i>guarantee</i> that the computation will finish in time?"` } },
+          { widget: { name: 'acc-physics', title: 'Experiment: the same control law, different timing' , caption: R`Try $T=0.2$ s (safe), then slide $T$ toward $2$ s with a large reaction delay. The algorithm (the "logical result") never changes. Only <i>when</i> its outputs arrive changes, and that alone decides between safe and crash.` } },
+          { p: R`A typical real-time system (syllabus Fig. 2.2) is a closed loop around a <b>physical system</b> (a plant, a car, a robot). A <b>sensory system</b> (sensors, cameras, transducers) samples the physical state. The <b>control system</b> (the computer) decides what to do, and an <b>actuation system</b> (motors, pumps, brakes) applies the decision. The computer's clock must therefore be on the <i>same time scale</i> as the physical process it controls. Such systems are <i>online</i>, but online does not imply real-time: an online system need not have hard timing constraints.` },
+          { p: 'Classified by what a missed deadline costs:' },
+          { def: { label: 'Definition 1 (Hard real-time)', page: 9, body: R`No deadline may ever be missed. A miss may have health, financial or ecological consequences.` } },
+          { def: { label: 'Definition 2 (Firm real-time)', page: 9, body: R`Missing deadlines is undesirable but some misses are tolerated. The acceptable rate is specified as a <b>Quality of Service</b> (QoS). Example: video conferencing, where a late frame is useless and is dropped, causing jitter or loss.` } },
+          { def: { label: 'Definition 3 (Soft real-time)', page: 10, body: R`Deadlines may be missed. A late result keeps some (decreasing) value.` } },
+          { check: { id: 'c2-1', type: 'mcq', q: 'A video-streaming client drops frames that arrive after their display time, and the provider promises at most 0.1% dropped frames. This is best described as:', options: ['hard real-time', 'firm real-time', 'soft real-time', 'not real-time'], answer: 1, explain: 'Misses are tolerated up to a contractual rate (a QoS), which is the definition of firm. A late frame has no value, so it is discarded.' } },
+        ],
+      },
+      {
+        id: '2.2', title: 'Examples, embedded and cyber-physical systems', page: 10,
+        blocks: [
+          { p: R`<b>Weather forecasting</b> is computationally heavy, but the forecast is only useful if it is ready before the moment it describes, so the deadline is real. <b>Adaptive cruise control</b> keeps a safe distance to the car ahead, and a late reaction is dangerous, so it is far more critical.` },
+          { p: R`<b>Cyber-physical systems (CPS)</b> is the umbrella term for systems where computing, communication and physical parts are tightly integrated at design time and during operation. Examples range from implanted medical devices to national power grids. CPS is the most general class. Real-time systems and embedded systems are subclasses that overlap.` },
+          { think: { q: 'Which of these are real-time systems: pacemaker, Excel, Airbus A320, nuclear power plant management system, Gmail?', a: R`<p><b>Real-time (hard):</b> the pacemaker (a pulse must be delivered within a physiological window), the A320's fly-by-wire flight control, and nuclear plant control and protection. For each, a late answer is a wrong answer with severe consequences.</p><p><b>Not real-time:</b> Excel and Gmail. Slowness is annoying but never <i>incorrect</i>. At most one could speak of soft QoS targets for Gmail's servers.</p>` } },
+        ],
+      },
+      {
+        id: '2.4', title: 'An introductory example: adaptive cruise control', page: 11,
+        blocks: [
+          { p: R`A sensor periodically measures the distance and speed of the vehicle ahead. The software is three periodic activities: $\tau_1$ refreshes the dashboard, $\tau_2$ adjusts the speed, and $\tau_3$ disengages the cruise control when the driver brakes. Each job must finish before the next release of its task, so the deadline equals the period.` },
+          { html: R`<table class="table"><tr><th>task</th><th>WCET $C_i$</th><th>period = deadline</th><th>load $C_i/T_i$</th></tr><tr><td>$\tau_1$</td><td>4</td><td>20</td><td>20%</td></tr><tr><td>$\tau_2$</td><td>2</td><td>10</td><td>20%</td></tr><tr><td>$\tau_3$</td><td>3</td><td>5</td><td>60%</td></tr><tr><td colspan="3" style="text-align:right">total</td><td><b>100%</b></td></tr></table>` },
+          { p: R`The CPU is exactly fully loaded. Can a scheduler still meet every deadline? A general-purpose OS would use <b>Round-Robin</b>: every ready job gets equal time slices in circular order. This is fair and gives good <i>average</i> response time, but it ignores deadlines. <b>Rate Monotonic (RM)</b> instead gives each task a fixed priority: the shorter the period, the higher the priority ($\tau_3\succ\tau_2\succ\tau_1$).` },
+          { widget: { name: 'acc-schedulers', title: 'Round-Robin vs Rate Monotonic on the ACC task set', caption: R`↓ release · ○ deadline · <span style="color:var(--bad)">●</span> deadline miss. Use the step buttons and read the decision panel: under RR the short-period task $\tau_3$ keeps waiting behind the others and misses at $t=5$. Under RM all deadlines are met and the pattern repeats from $t=20=\operatorname{lcm}(20,10,5)$.` } },
+          { think: { q: 'Why is adaptive cruise control "real-time"?', a: R`Because its correctness is defined against <b>physical time</b>. The gap to the car ahead shrinks at a rate set by physics, so a braking command is only correct if it is issued before the gap closes. A perfect command that arrives too late is a failure. That is exactly Definition 4 (next section).` } },
+        ],
+      },
+      {
+        id: '2.5', title: 'Model of computation: jobs and periodic tasks', page: 13,
+        blocks: [
+          { def: { label: 'Definition 4 (Real-time system)', page: 13, body: R`A system whose correctness depends not only on the <b>logical result</b> of its computations but also on the <b>time</b> at which the results are produced.` } },
+          { def: { label: 'Definition 5 (Job)', page: 13, body: R`A real-time job is a triple $\langle a, e, d\rangle$:<ul><li>$a$: its <b>release time</b>;</li><li>$e$: its maximal execution time, the <b>Worst-Case Execution Time (WCET)</b>;</li><li>$d$: its <b>absolute deadline</b>. In the interval $[a,d)$ the job must receive $e$ units of CPU.</li></ul>A real-time <i>instance</i> is a (usually infinite) collection of jobs $J=\{j_1,j_2,\dots\}$.` } },
+          { def: { label: 'Definition 6 (Active job)', page: 13, body: R`A job is <b>active</b> from its release until its completion: released but not yet finished.` } },
+          { def: { label: 'Definition 7 (Periodic task)', page: 13, body: R`A periodic task is $\tau_i=(O_i, C_i, D_i, T_i)$ with:<ul><li>$O_i$, the <b>offset</b>: release time of the <i>first</i> job;</li><li>$C_i$: the <b>WCET</b> of every job of the task;</li><li>$D_i$: the <b>relative deadline</b>. A job released at $t$ must finish by $t+D_i$;</li><li>$T_i$: the <b>period</b>, the <i>exact</i> delay between two consecutive releases.</li></ul>` } },
+          { key: { label: 'Tasks produce jobs', page: 15, body: R`The $k$-th job of $\tau_i$ ($k\ge 1$) is $$J_{i,k} = \big\langle\; O_i+(k-1)T_i,\;\; C_i,\;\; O_i+(k-1)T_i+D_i \;\big\rangle.$$ A <b>task</b> is a design-time object: its parameters are known offline, it recurs, there are $n$ of them, and it generates infinitely many jobs. A <b>job</b> is a run-time object: it has <i>absolute</i> times, executes once, and is what the processor actually runs.` } },
+          { widget: { name: 'periodic-task', title: 'Anatomy of a task: drag the parameters', caption: R`Each block is a job running alone as soon as it is released. Try $D>T$ to see job windows overlap, and switch to <i>sporadic</i> to see releases that are at least $T$ apart but not exactly $T$.` } },
+          { p: R`<b>Diagram conventions</b> (§2.5.2), used in every figure of this course: time starts at $0$ and is split into numbered units; slot $t$ is the interval $[t,t+1)$. Each task has its own row. A box spanning units $a..b$ is an execution of $c=b-a+1$ units, with $c$ written above it. ↓ marks a release, ○ marks a deadline, and a filled ● marks a deadline <i>failure</i>, all drawn at the start of the corresponding unit.` },
+          { think: { q: 'At run time, what does the system schedule: tasks, jobs, or both?', a: R`<b>Jobs.</b> The dispatcher only ever chooses among <i>active jobs</i>, each with its own absolute release, deadline and remaining work. A task is the offline description that generates those jobs. Policies like RM are <i>expressed</i> at the task level (each job inherits its task's priority), but the objects that are dispatched, preempted and completed are jobs.` } },
+          { check: { id: 'c2-2', type: 'num', q: R`$\tau_i$ has $O_i=3$, $C_i=2$, $D_i=5$, $T_i=7$. What is the absolute deadline of $J_{i,4}$?`, answer: 29, explain: R`Release $=O_i+(4-1)T_i=3+21=24$. Deadline $=24+D_i=29$.` } },
+        ],
+      },
+      {
+        id: '2.5.5', title: 'Sporadic tasks', page: 15,
+        blocks: [
+          { def: { label: 'Definition 8 (Sporadic task)', page: 15, body: R`Same parameters as a periodic task, except that $T_i$ is the <b>minimum inter-arrival time</b>: two consecutive releases are separated by <i>at least</i> $T_i$, not exactly $T_i$. If a job is released at $t$, the earliest next release is $t+T_i$.` } },
+          { p: R`This changes the nature of the problem. For periodic tasks every release is known in advance, so scheduling is an <b>offline</b> problem: we could even precompute a table. For sporadic tasks the actual release times are only discovered at run time, so scheduling is an <b>online</b> problem.` },
+          { think: { q: 'What is the main difference between sporadic and periodic tasks?', a: R`The meaning of $T_i$: an <i>exact</i> period versus a <i>lower bound</i> on the inter-arrival time. As a result, the release pattern of a sporadic task is unknown in advance (online problem), while a periodic task's is fully known (offline problem). Note that a periodic arrival pattern is one of the behaviours a sporadic task can exhibit: releasing as fast as allowed.` } },
+        ],
+      },
+      {
+        id: '2.5.6', title: 'System utilisation', page: 16,
+        blocks: [
+          { p: R`The utilisation of a task is the fraction of a resource, usually the CPU, that it requires: $$U(\tau_i)\stackrel{\text{def}}{=}\frac{C_i}{T_i}.$$ A system is a finite set of $n$ tasks $\tau\stackrel{\text{def}}{=}\{\tau_1,\dots,\tau_n\}$.` },
+          { def: { label: 'Definition 9 (System utilisation)', page: 16, body: R`$$U(\tau)\stackrel{\text{def}}{=}\sum_{i=1}^{n}U(\tau_i)=\sum_{i=1}^{n}\frac{C_i}{T_i}.$$` } },
+          { think: { q: 'What is the system utilisation: (a) the exact CPU usage at any time? (b) the exact CPU usage over an arbitrarily long period? (c) just an indication?', a: R`<p>Not (a): at any instant the CPU is either busy or idle (0 or 1).</p><p>It is (b) in the following sense. Over a hyperperiod $P=\operatorname{lcm}(T_1,\dots,T_n)$, task $\tau_i$ releases exactly $P/T_i$ jobs, which request $C_i\,P/T_i$ units in total. So the total request is $P\cdot U(\tau)$, and $U(\tau)$ is the long-run fraction of CPU time <i>requested</i> when every job runs for its full WCET.</p><p>Because $C_i$ is an upper bound, the real long-run usage is at most $U(\tau)$. For sporadic tasks $U$ is the maximum possible long-run demand.</p>` } },
+          { check: { id: 'c2-3', type: 'num', q: R`Compute $U(\tau)$ for $\tau_1=(C=1,T=4)$, $\tau_2=(C=2,T=6)$, $\tau_3=(C=3,T=12)$. Fractions like 5/6 are accepted.`, answer: 5 / 6, tol: 0.005, answerText: '5/6 ≈ 0.833', explain: R`$\tfrac14+\tfrac26+\tfrac3{12}=\tfrac{3+4+3}{12}=\tfrac{10}{12}=\tfrac56$.` } },
+        ],
+      },
+      {
+        id: '2.5.7', title: 'Kinds of tasks: deadlines and offsets', page: 16,
+        blocks: [
+          { p: R`<b>Regarding deadlines</b>, a task set is:<ul><li><b>implicit-deadline</b> if $D_i=T_i$ for all $i$: each job must finish before the next release of its task;</li><li><b>constrained-deadline</b> if $D_i\le T_i$ for all $i$;</li><li><b>arbitrary-deadline</b> in general, with no relation between $D_i$ and $T_i$. If $D_i>T_i$, several jobs of the same task can be active at once.</li></ul>` },
+          { key: { label: 'Inclusion', page: 17, body: R`Implicit $\subset$ constrained $\subset$ arbitrary. A result proved for arbitrary deadlines also holds for constrained and implicit ones. A result proved only for implicit deadlines does <i>not</i> automatically extend outward.` } },
+          { p: R`<b>Regarding offsets</b>, a set is <b>synchronous</b> if all first jobs are released together at time $0$ ($O_i=0$ for all $i$), and <b>asynchronous</b> otherwise.` },
+          { widget: { name: 'deadline-classes', title: 'Classify a task set', caption: 'Edit $D_i$, $T_i$ or $O_i$ and watch the classification change.' } },
+          { check: { id: 'c2-4', type: 'mcq', q: R`$\tau=\{(O=0,C=1,D=3,T=4),\ (O=2,C=2,D=6,T=6)\}$ is:`, options: ['implicit-deadline and synchronous', 'constrained-deadline and asynchronous', 'arbitrary-deadline and asynchronous', 'constrained-deadline and synchronous'], answer: 1, explain: R`$D_1=3<4$ and $D_2=6=6$, so all $D_i\le T_i$ with one strict: constrained (and therefore also arbitrary, but constrained is the precise class). $O_2=2\ne0$ makes it asynchronous.` } },
+        ],
+      },
+      {
+        id: '2.5.8', title: 'Scheduling and the three priority classes', page: 17,
+        blocks: [
+          { p: R`A general-purpose OS scheduler tries to avoid starvation and be fair. A real-time scheduler must in addition guarantee <b>deadlines</b>. The scheduler is invoked on events (clock interrupt, I/O, system call) and picks which ready job gets the CPU.` },
+          { def: { label: 'Definition 10 (Preemptive)', page: 18, body: R`A scheduler is preemptive if it can forcibly remove a running job from the CPU to give the CPU to another job.` } },
+          { p: R`This course classifies priority-driven schedulers by <i>how</i> priorities may change:<ul><li><b>Fixed Task Priority (FTP)</b>: a unique priority per <i>task</i>, chosen at design time. Each job inherits its task's priority. Examples: RM, DM. Notation: $\tau_i\succ\tau_j$ means $\tau_i$ has higher priority.</li><li><b>Fixed Job Priority (FJP)</b>: a unique priority per <i>job</i>, fixed once the job exists. Different jobs of the same task may have different priorities. Example: EDF.</li><li><b>Dynamic Priority (DP)</b>: no restriction. A job's priority may change while it executes. Example: LLF (Ch. 5).</li></ul>Each class contains the previous one: FTP ⊂ FJP ⊂ DP.` },
+          { def: { label: 'Definition 12 (Earliest Deadline First)', page: 19, body: R`EDF is an FJP scheduler: at every instant the active job with the <b>earliest absolute deadline</b> has the highest priority. (Ties: smaller task index first, as in the syllabus figures.)` } },
+          { widget: { name: 'ftp-vs-edf', title: 'System 13: τ₁ = (C=2, D=4, T=5), τ₂ = (C=2, D=4, T=4)', caption: R`Top: FTP with $\tau_1\succ\tau_2$. $\tau_2$ is preempted at $t=5$ and resumes at $7$. Bottom: EDF. The coloured strip shows that EDF priorities are <b>dynamic at task level</b>: $\tau_1$ wins in $[0,3]$, but $\tau_2$ wins in $[4,7]$, since job $J_{2,2}$ (deadline 8) beats $J_{1,2}$ (deadline 9). At <b>job level</b> they are static: a job's deadline never changes.` } },
+          { check: { id: 'c2-5', type: 'mcq', q: 'A scheduler gives each job a priority when it is released and never changes it, but two jobs of the same task can get different priorities. Its class is:', options: ['FTP', 'FJP', 'DP', 'Round-Robin'], answer: 1, explain: 'Priority fixed per job but not per task: Fixed Job Priority, like EDF.' } },
+        ],
+      },
+      {
+        id: '2.5.9', title: 'Assumptions and job response time', page: 18,
+        blocks: [
+          { p: R`Unless stated otherwise, the uniprocessor chapters assume:<ul><li>time is <b>discrete</b>;</li><li><b>hard</b> real-time constraints;</li><li>jobs are <b>preemptive</b>, and preemption and context-switch costs are <b>negligible</b>;</li><li>the scheduler is <b>work-conserving</b>: the CPU is never idle while an active job exists;</li><li>tasks are <b>independent</b>: no shared resource other than the CPU, and no precedence constraints.</li></ul>` },
+          { def: { label: 'Definition 11 (Job response time)', page: 19, body: R`The response time of a job is its <b>completion time minus its release time</b>. The job meets its deadline iff its response time is at most $D_i$.` } },
+          { p: R`In the FTP schedule of System 13 (Fig. 2.8): $J_{1,1}$ is released at $0$ and finishes at $2$, so its response time is $2$. $J_{2,1}$: $0\to4$, response time $4$. $J_{2,2}$: $4\to8$, response time $4$, because it is preempted by $J_{1,2}$ at $5$.` },
+          { check: { id: 'c2-6', type: 'num', q: R`In the <b>EDF</b> schedule of System 13 (the widget in §2.5.8), what is the response time of $J_{1,2}$?`, answer: 3, explain: R`$J_{1,2}$ is released at $5$ with deadline $9$. $J_{2,2}$ (deadline $8$) has priority and runs at $5$. $J_{1,2}$ runs in units $6,7$ and completes at $8$. Response time $=8-5=3\le D_1=4$.` } },
+        ],
+      },
+      {
+        id: '2.5.12', title: 'Schedulability conditions and Lemma 14', page: 19,
+        blocks: [
+          { p: R`Results in scheduling theory come as conditions of three strengths. Let $A$ be a testable property (e.g. "$U\le 1$") and $B$ be "the system is schedulable".` },
+          { html: R`<table class="table"><tr><th>type</th><th>logic</th><th>what it buys you</th></tr><tr><td><b>necessary</b></td><td>$B\Rightarrow A$</td><td>if $A$ fails, $B$ fails: proves <i>unschedulability</i></td></tr><tr><td><b>sufficient</b></td><td>$A\Rightarrow B$</td><td>if $A$ holds, $B$ holds: proves <i>schedulability</i></td></tr><tr><td><b>necessary &amp; sufficient</b> (exact)</td><td>$A\Leftrightarrow B$</td><td>decides both ways</td></tr></table>` },
+          { key: { label: 'Common trap', body: R`A failed <i>sufficient</i> test tells you nothing: the system may still be schedulable. A passed <i>necessary</i> test also tells you nothing. Always ask in which direction a condition works.` } },
+          { thm: { label: 'Lemma 14 (A necessary condition)', page: 20, body: R`Let $\tau$ be a periodic task set on one processor. If $\tau$ is schedulable, then $U(\tau)\le 1$.` } },
+          { think: { q: 'Before reading on: how would you prove Lemma 14?', a: R`Contrapositive: assume $U(\tau)>1$ and show that <i>some</i> deadline must be missed whatever the scheduler. Count the work that must be done before some instant $t$ and compare it with the $t$ units of CPU time available. The proof below makes this precise, even for arbitrary offsets and deadlines.` } },
+          { proof: { label: 'Proof (by contradiction, valid for any offsets and deadlines)', steps: [
+            R`Assume $U(\tau)>1$ and suppose some schedule meets every deadline.`,
+            R`Fix $t>0$. A job $J_{i,k}$ has release $\ge 0$ and absolute deadline $O_i+(k-1)T_i+D_i$. The number of jobs of $\tau_i$ with deadline $\le t$ is $n_i(t)=\max\!\big(0,\ \lfloor (t-O_i-D_i)/T_i\rfloor+1\big)$, and therefore $n_i(t)\ge \dfrac{t-O_i-D_i}{T_i}$.`,
+            R`Each of these jobs must receive $C_i$ units inside $[0,t)$. Define the <b>demand</b> $h(t)=\sum_i n_i(t)\,C_i$. One processor supplies at most $t$ units in $[0,t)$, so meeting all deadlines forces $h(t)\le t$ for <b>every</b> $t$.`,
+            R`From step 2: $h(t)\ \ge\ \sum_i \dfrac{C_i}{T_i}(t-O_i-D_i)\ =\ U(\tau)\,t-K$, where $K=\sum_i C_i(O_i+D_i)/T_i\ge 0$ is a constant.`,
+            R`Since $U(\tau)>1$, for every $t>\dfrac{K}{U(\tau)-1}$ we get $h(t)\ge U(\tau)\,t-K>t$. This contradicts step 3. Hence $U(\tau)\le 1$.`,
+            R`<i>Remark.</i> The argument never mentions a scheduler, so it bounds <b>feasibility</b>: if $U>1$, no algorithm at all can schedule $\tau$. The converse is false in general: $U\le 1$ does not imply schedulability under every scheduler (RR fails on the ACC set with $U=1$).`,
+          ] } },
+          { widget: { name: 'demand', title: 'See the proof: demand h(t) vs. available time t', caption: '' } },
+          { check: { id: 'c2-7', type: 'tf', q: R`"$U(\tau)\le 1$ is a sufficient condition for the schedulability of any periodic task set by Rate Monotonic."`, answer: false, explain: R`Lemma 14 only gives necessity. RM can fail with $U\le1$ (Ch. 3 gives counter-examples and the bound $n(2^{1/n}-1)$ for implicit deadlines).` } },
+        ],
+      },
+      {
+        id: '2.6', title: 'Design Assurance Level, WCET and redundancy', page: 20,
+        blocks: [
+          { p: R`<b>DAL</b> (from avionics standard DO-178C) grades how rigorously a component must be designed and verified, from A (most critical) to E. It is based on how severe the effects of its failure would be.` },
+          { html: R`<table class="table"><tr><th>DAL</th><th>max failure probability / flight hour</th><th>example</th></tr><tr><td>A</td><td>$<10^{-9}$</td><td>flight control</td></tr><tr><td>B</td><td>$<10^{-7}$</td><td>flight management</td></tr><tr><td>C</td><td>$<10^{-5}$</td><td>air data management</td></tr><tr><td>D</td><td>no specific probability</td><td>cabin pressurisation control</td></tr><tr><td>E</td><td>not safety-critical</td><td>in-flight entertainment</td></tr></table>` },
+          { widget: { name: 'dal', title: 'What does 10⁻⁹ per hour mean?', caption: R`For DAL A: $1/(10^{-9}\times 24\times 365)\approx 114{,}155$ years of continuous operation between failures, on average. Across a large fleet, rare events still happen, which is why the bound must be this strict.` } },
+          { key: { label: 'Safety vs security', page: 21, body: R`<b>Safety</b>: protection against <i>unintended</i> harm caused by faults and malfunctions. <b>Security</b>: protection against <i>intentional</i> harm (attacks, unauthorised access). DAL is about safety.` } },
+          { p: R`<b>WCET estimation.</b> All guarantees in this course take $C_i$ as given. They are only as trustworthy as $C_i$ is a <b>safe upper bound</b> on every possible execution time: caches, pipelines, interrupts and contention all create rare slow paths. Observed execution times lie between the minimal and maximal <i>observed</i> times, which sit inside the <i>possible</i> range $[\text{BCET},\text{WCET}]$.` },
+          { widget: { name: 'wcet', title: 'Can you find the WCET by testing?', caption: '' } },
+          { p: R`<b>Redundancy.</b> Duplicating hardware (sensors, processors) or software (independent implementations) masks failures. But when a faulty component may behave <i>arbitrarily</i>, for example by sending different values to different peers, simple voting is not enough. This is the <b>Byzantine</b> fault model. Agreement then needs Byzantine fault-tolerant consensus, covered in Ch. 14 (§14.3).` },
+          { check: { id: 'c2-8', type: 'mcq', q: 'Why is "run the task 10⁶ times and take the maximum" not an acceptable way to set C_i for a DAL A task?', options: ['Because measurements are too slow to perform', 'Because the maximum observed time can be below the true WCET: rare paths may never be exercised', 'Because the WCET is always exactly twice the average', 'Because DAL A tasks have no WCET'], answer: 1, explain: 'Testing gives a lower bound on the WCET, not an upper bound. Every schedulability guarantee assumes a safe upper bound.' } },
+        ],
+      },
+    ],
+
+    worked: [
+      { title: 'Exercise A: characterise a task set', page: 16,
+        problem: R`$\tau_1=(O=0,C=1,D=3,T=4)$, $\tau_2=(O=2,C=2,D=5,T=6)$, $\tau_3=(O=0,C=3,D=12,T=12)$. Give $U(\tau)$, the hyperperiod $P$, the deadline class and the offset class. What does Lemma 14 allow you to conclude?`,
+        steps: [
+          R`$U=\tfrac14+\tfrac26+\tfrac3{12}=\tfrac{3+4+3}{12}=\tfrac56\approx0.833$.`,
+          R`$P=\operatorname{lcm}(4,6,12)=12$.`,
+          R`$D_1\lt T_1$, $D_2\lt T_2$, $D_3=T_3$: all $D_i\le T_i$, so <b>constrained</b>. $O_2=2$: <b>asynchronous</b>.`,
+          R`Lemma 14 is only necessary: $U\le1$ means the test is <i>passed</i>, which proves <b>nothing</b>. We would need a sufficient or exact test (chapters 3 and 4), or a simulation over a valid feasibility interval.`,
+        ] },
+      { title: 'Exercise B: build the RM schedule of the ACC example', page: 12,
+        problem: R`Schedule $\tau_1=(4,20)$, $\tau_2=(2,10)$, $\tau_3=(3,5)$ ($C,T$, implicit deadlines, synchronous) with RM on $[0,20)$. Give each job's completion time.`,
+        steps: [
+          R`Priorities: $\tau_3\succ\tau_2\succ\tau_1$ (shortest period first).`,
+          R`$[0,3)$: $J_{3,1}$ runs and finishes at 3 (deadline 5 ✓). $[3,5)$: $J_{2,1}$ runs and finishes at 5 (deadline 10 ✓).`,
+          R`$t=5$: $J_{3,2}$ is released and runs in $[5,8)$, finishing at 8 ✓. $[8,10)$: $\tau_1$ finally runs for 2 of its 4 units.`,
+          R`$t=10$: both $J_{3,3}$ and $J_{2,2}$ are released, and $\tau_1$ is preempted. $J_{3,3}$ runs in $[10,13)$, $J_{2,2}$ in $[13,15)$, $J_{3,4}$ in $[15,18)$.`,
+          R`$[18,20)$: $J_{1,1}$ gets its last 2 units and finishes at $20$, exactly at its deadline ✓. The CPU never idles ($U=1$) and the pattern repeats with period 20.`,
+        ] },
+      { title: 'Exercise C: job parameters and response times', page: 15,
+        problem: R`For System 13 under EDF, give the release, absolute deadline and response time of $J_{2,2}$ and $J_{1,2}$.`,
+        steps: [
+          R`$J_{2,2}$: release $0+1\cdot4=4$, deadline $4+4=8$. $J_{1,2}$: release $0+1\cdot5=5$, deadline $5+4=9$.`,
+          R`At $t=4$ only $J_{2,2}$ is active, so it runs. At $t=5$, $J_{1,2}$ arrives, but $8<9$, so $J_{2,2}$ keeps the CPU and completes at $6$: response time $2$.`,
+          R`$J_{1,2}$ runs in $[6,8)$ and completes at $8$: response time $3\le4$ ✓.`,
+          R`Compare with FTP $\tau_1\succ\tau_2$: there $J_{1,2}$ has response time $2$ and $J_{2,2}$ has $4$. The policy decides <i>who</i> pays the waiting time.`,
+        ] },
+    ],
+
+    quiz: [
+      { id: 'q2-1', type: 'mcq', q: 'Which statement best captures Definition 4 (real-time system)?', options: ['A system that computes as fast as possible', 'A system whose correctness depends on the logical result and on the time at which it is produced', 'A system that runs on an embedded processor', 'A system that never misses a deadline'], answer: 1, explain: 'Correctness has two dimensions: value and time. "Never misses" describes the hard subclass, not the definition.' },
+      { id: 'q2-2', type: 'multi', q: 'Select all hard real-time systems:', options: ['Pacemaker', 'A320 flight control', 'Spreadsheet application', 'Nuclear plant protection system', 'Web e-mail client'], answer: [0, 1, 3], explain: 'A late output from the pacemaker, flight control or plant protection system can be catastrophic. Spreadsheets and e-mail have no timing correctness.' },
+      { id: 'q2-3', type: 'mcq', q: 'The central concern of real-time systems design is:', options: ['minimising average response time', 'maximising throughput', 'predictability: guaranteeing a priori that timing constraints are met', 'fairness between processes'], answer: 2, explain: 'Speed and fairness are GPOS goals. Real-time systems need guarantees that can be proven before run time.' },
+      { id: 'q2-4', type: 'num', q: R`$\tau_i=(O_i=4, C_i=1, D_i=5, T_i=6)$. Release time of $J_{i,3}$?`, answer: 16, explain: R`$O_i+(3-1)T_i=4+12=16$.` },
+      { id: 'q2-5', type: 'num', q: R`Same task: absolute deadline of $J_{i,3}$?`, answer: 21, explain: R`$16+D_i=21$.` },
+      { id: 'q2-6', type: 'mcq', q: R`For a <b>sporadic</b> task, $T_i$ denotes:`, options: ['the exact time between two releases', 'the minimum time between two releases', 'the maximum time between two releases', 'the relative deadline'], answer: 1, explain: 'A minimum inter-arrival time, so releases are not known in advance (online problem).' },
+      { id: 'q2-7', type: 'num', q: R`Utilisation of the ACC task set $\{(C=4,T=20),(2,10),(3,5)\}$?`, answer: 1, explain: R`$0.2+0.2+0.6=1$.` },
+      { id: 'q2-8', type: 'tf', q: 'Every implicit-deadline system is also an arbitrary-deadline system.', answer: true, explain: 'Implicit ⊂ constrained ⊂ arbitrary.' },
+      { id: 'q2-9', type: 'mcq', q: R`$\tau=\{(O=0,D=5,T=4),(O=0,D=6,T=6)\}$ is:`, options: ['implicit, synchronous', 'constrained, synchronous', 'arbitrary, synchronous', 'arbitrary, asynchronous'], answer: 2, explain: R`$D_1=5>T_1=4$ makes it arbitrary. All offsets are 0, so it is synchronous.` },
+      { id: 'q2-10', type: 'mcq', q: 'EDF belongs to which class?', options: ['FTP', 'FJP', 'DP, but not FJP', 'none: it is not priority-driven'], answer: 1, explain: "A job's absolute deadline, and hence its priority, is fixed for its whole lifetime." },
+      { id: 'q2-11', type: 'mcq', q: 'In a Dynamic Priority (DP) scheduler…', options: ['priorities are assigned per task at design time', 'a job may change priority while it executes', 'only one job can be active at a time', 'preemption is forbidden'], answer: 1, explain: 'DP places no restriction on priorities. LLF is the canonical example: laxity evolves over time.' },
+      { id: 'q2-12', type: 'schedule', q: R`Fill in the <b>EDF</b> schedule of System 13, $\tau_1=(C=2,D=4,T=5)$, $\tau_2=(C=2,D=4,T=4)$, synchronous, on $[0,10)$. Ties go to $\tau_1$.`, tasks: [{ O: 0, C: 2, D: 4, T: 5 }, { O: 0, C: 2, D: 4, T: 4 }], policy: 'EDF', horizon: 10, explain: R`At 5, $J_{2,2}$ (deadline 8) beats $J_{1,2}$ (deadline 9), so $\tau_2$ runs in units 4–5 and $\tau_1$ in 6–7.` },
+      { id: 'q2-13', type: 'schedule', q: R`Fill in the <b>FTP</b> schedule with $\tau_1\succ\tau_2$ for the same system on $[0,10)$.`, tasks: [{ O: 0, C: 2, D: 4, T: 5 }, { O: 0, C: 2, D: 4, T: 4 }], policy: 'FTP', horizon: 10, explain: R`$J_{1,2}$ preempts $J_{2,2}$ at $t=5$, and $J_{2,2}$ resumes at $7$, finishing exactly at its deadline 8.` },
+      { id: 'q2-14', type: 'num', q: R`In the FTP schedule above ($\tau_1\succ\tau_2$), what is the response time of $J_{2,2}$?`, answer: 4, explain: R`Released at 4, it runs at 4, is preempted during $[5,7)$, runs at 7 and completes at 8: $8-4=4$.` },
+      { id: 'q2-15', type: 'tf', q: R`"$U(\tau)\le 1$ is sufficient for any uniprocessor periodic system to be schedulable by any work-conserving scheduler."`, answer: false, explain: 'Counter-example: Round-Robin on the ACC set (U = 1) misses deadlines. Lemma 14 states necessity only.' },
+      { id: 'q2-16', type: 'mcq', q: R`Lemma 14 says "$U(\tau)\le1$ is necessary". Equivalently:`, options: [R`if $U(\tau)\le1$ then $\tau$ is schedulable`, R`if $\tau$ is schedulable then $U(\tau)\le1$`, R`$\tau$ is schedulable iff $U(\tau)\le 1$`, R`if $U(\tau)>1$ then $\tau$ may still be schedulable`], answer: 1, explain: R`Necessary means $B\Rightarrow A$. Contrapositive: $U>1\Rightarrow$ unschedulable by any algorithm.` },
+      { id: 'q2-17', type: 'mcq', q: R`In the proof of Lemma 14, the key inequality compared, for large $t$:`, options: [R`the number of preemptions with $t$`, R`the demand $h(t)$ of jobs with deadline $\le t$ with the $t$ units of CPU in $[0,t)$`, R`$U(\tau)$ with $n(2^{1/n}-1)$`, R`the WCET with the BCET`], answer: 1, explain: R`$h(t)\ge U t-K>t$ for large $t$ when $U>1$: more work is due than time exists.` },
+      { id: 'q2-18', type: 'mcq', q: 'A work-conserving scheduler…', options: ['never preempts', 'never leaves the CPU idle while an active job exists', 'always meets deadlines when U ≤ 1', 'minimises the number of context switches'], answer: 1, explain: 'This is one of the standing assumptions of §2.5.9.' },
+      { id: 'q2-19', type: 'num', q: 'DAL B allows at most 10⁻⁷ failures per hour. Mean time between failures for one system running 24/7, in years (round to the nearest integer)?', answer: 1142, tol: 1.5, explain: R`$1/(10^{-7}\cdot 8760)\approx 1141.6$ years.` },
+      { id: 'q2-20', type: 'mcq', q: 'Why is simple redundancy with majority voting not enough under the Byzantine fault model?', options: ['Because redundant hardware is too expensive', 'Because a faulty component may behave arbitrarily, e.g. send different values to different peers', 'Because Byzantine faults only affect timing', 'Because voting requires a real-time OS'], answer: 1, explain: 'Arbitrary (possibly malicious or inconsistent) behaviour needs Byzantine agreement protocols (Ch. 14).' },
+    ],
+
+    cards: [
+      { id: 'k2-1', front: 'Definition 4: real-time system', back: 'A system whose correctness depends on the logical result of its computations <b>and</b> on the time at which the results are produced.' },
+      { id: 'k2-2', front: 'Hard vs firm vs soft real-time', back: 'Hard: no deadline may be missed. Firm: some misses tolerated within a QoS; late results are useless. Soft: deadlines may be missed; late results keep some value.' },
+      { id: 'k2-3', front: 'Real-time ≠ fast. What is the key property instead?', back: '<b>Predictability</b>: proving a priori that all hard timing constraints will be met.' },
+      { id: 'k2-4', front: R`Job $\langle a,e,d\rangle$`, back: R`$a$ release time, $e$ WCET, $d$ absolute deadline: the job must get $e$ CPU units in $[a,d)$.` },
+      { id: 'k2-5', front: R`Periodic task $\tau_i=(O_i,C_i,D_i,T_i)$`, back: R`$O_i$ offset (first release), $C_i$ WCET, $D_i$ relative deadline, $T_i$ exact period.` },
+      { id: 'k2-6', front: R`Parameters of $J_{i,k}$`, back: R`release $O_i+(k-1)T_i$; WCET $C_i$; absolute deadline $O_i+(k-1)T_i+D_i$.` },
+      { id: 'k2-7', front: 'Sporadic task: meaning of T_i and consequence', back: 'Minimum inter-arrival time. Releases are unknown in advance, so it is an online scheduling problem (periodic = offline).' },
+      { id: 'k2-8', front: R`System utilisation $U(\tau)$`, back: R`$\sum_i C_i/T_i$: the long-run fraction of CPU requested if every job runs for its WCET (over a hyperperiod: $P\cdot U$ units requested).` },
+      { id: 'k2-9', front: 'Implicit / constrained / arbitrary deadlines', back: R`$D_i=T_i$ / $D_i\le T_i$ / no relation. Implicit ⊂ constrained ⊂ arbitrary.` },
+      { id: 'k2-10', front: 'Synchronous vs asynchronous', back: R`Synchronous: all $O_i=0$. Asynchronous: arbitrary offsets.` },
+      { id: 'k2-11', front: 'FTP vs FJP vs DP', back: 'FTP: fixed priority per task (RM, DM). FJP: fixed per job, may differ between jobs of a task (EDF). DP: may change during a job (LLF). FTP ⊂ FJP ⊂ DP.' },
+      { id: 'k2-12', front: 'EDF (Definition 12)', back: 'FJP scheduler: the active job with the earliest <i>absolute</i> deadline has the highest priority.' },
+      { id: 'k2-13', front: 'Standing assumptions (§2.5.9)', back: 'Discrete time; hard RT; preemptive; negligible preemption and context-switch cost; work-conserving; independent tasks.' },
+      { id: 'k2-14', front: 'Job response time', back: 'Completion time − release time. The deadline is met iff response time ≤ D_i.' },
+      { id: 'k2-15', front: 'Necessary / sufficient / exact condition for schedulability B', back: 'Necessary A: B ⇒ A (failing A proves unschedulable). Sufficient A: A ⇒ B (passing A proves schedulable). Exact: A ⇔ B.' },
+      { id: 'k2-16', front: 'Lemma 14 and its proof idea', back: R`Schedulable ⇒ $U(\tau)\le1$. Proof: the demand of jobs with deadline $\le t$ is $h(t)\ge Ut-K$, which exceeds $t$ for large $t$ if $U>1$; only $t$ units are available.` },
+      { id: 'k2-17', front: 'DAL A / B / C failure probabilities', back: R`$<10^{-9}$, $<10^{-7}$, $<10^{-5}$ per flight hour. DAL A ≈ one failure per 114,155 years.` },
+      { id: 'k2-18', front: 'Why must C_i be a safe upper bound (not a measurement)?', back: 'Rare slow paths may never be observed, so max-observed ≤ true WCET. Every guarantee assumes C_i ≥ every possible execution time.' },
+    ],
+  };
+})();
