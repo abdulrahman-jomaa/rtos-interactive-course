@@ -41,12 +41,62 @@
   }
 
   const PDF_OFFSET = 12; // PDF page = book page + 12
-  // No default location: each reader sets the path or URL of their own copy of the syllabus in Progress & settings.
-  function pdfUrl(bookPage) { const p = RT.store.setting('pdf'); return p ? p + '#page=' + (bookPage + PDF_OFFSET) : null; }
+  /* Syllabus PDF. Two ways to locate the reader's own copy (nothing is uploaded anywhere):
+   *  1. a PDF file chosen once in Progress & settings, kept in this browser's IndexedDB (works on the hosted site);
+   *  2. a typed path or URL. Browsers refuse to open file:/// links from an http(s) page, so a local path
+   *     only works when index.html itself is opened from disk. */
+  const runsFromDisk = location.protocol === 'file:';
+  /** Fix common typos: "file///C:/…", "C:\…\x.pdf", missing slashes. */
+  function normalizePdfPath(p) {
+    p = (p || '').trim().replace(/^["']|["']$/g, '');
+    if (!p) return '';
+    if (/^[a-zA-Z]:[\\/]/.test(p)) p = 'file:///' + p;           // bare Windows path
+    p = p.replace(/^file(:\/*|\/+)/i, 'file:///'); // file:/, file//, file///, file:////
+    if (/^file:/i.test(p)) p = p.replace(/\\/g, '/');
+    return p;
+  }
+  const pdfDB = {
+    open() { return new Promise((res, rej) => { const r = indexedDB.open('rtos-course-files', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
+    async get() { const db = await this.open(); return new Promise(res => { const q = db.transaction('files').objectStore('files').get('syllabus'); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); },
+    async put(v) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('files', 'readwrite'); v ? t.objectStore('files').put(v, 'syllabus') : t.objectStore('files').delete('syllabus'); t.oncomplete = res; t.onerror = () => rej(t.error); }); },
+  };
+  let pdfFile = null, pdfBlobUrl = null; // {name, size} and an object URL of the stored PDF
+  function setPdfFile(rec) {
+    if (pdfBlobUrl) URL.revokeObjectURL(pdfBlobUrl);
+    pdfFile = rec ? { name: rec.name, size: rec.blob.size } : null;
+    pdfBlobUrl = rec ? URL.createObjectURL(rec.blob) : null;
+  }
+  const pdfReady = (window.indexedDB ? pdfDB.get().then(setPdfFile).catch(() => { }) : Promise.resolve());
+  const pdf = {
+    ready: pdfReady,
+    file: () => pdfFile,
+    async choose(file) { const rec = { name: file.name, blob: file }; await pdfDB.put(rec); setPdfFile(rec); },
+    async forget() { await pdfDB.put(null); setPdfFile(null); },
+    path: () => normalizePdfPath(RT.store.setting('pdf')),
+    /** A typed path that cannot work here (file:/// from a web page). */
+    pathBlocked() { const p = this.path(); return !!p && /^file:/i.test(p) && !runsFromDisk; },
+    runsFromDisk,
+    normalize: normalizePdfPath,
+  };
+  function pdfUrl(bookPage) {
+    const frag = '#page=' + (bookPage + PDF_OFFSET);
+    if (pdfBlobUrl) return pdfBlobUrl + frag;
+    const p = pdf.path();
+    if (p && !pdf.pathBlocked()) return p + frag;
+    return null;
+  }
   function pageLink(bookPage, label) {
-    const url = pdfUrl(bookPage), text = label || ('syllabus p.' + bookPage);
-    if (!url) return el('a', { class: 'pill', href: '#/settings', title: `Syllabus page ${bookPage}. Set the location of your syllabus PDF in Progress & settings to open it here.` }, text);
-    return el('a', { class: 'pill', href: url, target: '_blank', rel: 'noopener', title: 'Open the syllabus PDF at this page' }, text);
+    const text = label || ('syllabus p.' + bookPage);
+    const a = el('a', { class: 'pill', href: '#/settings', title: `Syllabus page ${bookPage}` }, text);
+    // the target is decided at click time, so links rendered before the stored PDF finished loading still work
+    a.addEventListener('mouseenter', () => { a.title = pdfUrl(bookPage) ? `Open the syllabus at page ${bookPage}` : `Syllabus page ${bookPage}. Choose your copy of the syllabus PDF in Progress & settings to open it here.`; });
+    a.addEventListener('click', e => {
+      const url = pdfUrl(bookPage);
+      if (!url) return; // follows href → settings
+      e.preventDefault();
+      window.open(url, '_blank', 'noopener');
+    });
+    return a;
   }
 
   const TASK_COLORS = ['--t1', '--t2', '--t3', '--t4', '--t5', '--t6'];
@@ -72,5 +122,5 @@
   }
   function shuffle(a) { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; }
 
-  RT.ui = { el, html, math, tex, pdfUrl, pageLink, taskColor, seg, slider, shuffle };
+  RT.ui = { el, html, math, tex, pdfUrl, pageLink, pdf, taskColor, seg, slider, shuffle };
 })();

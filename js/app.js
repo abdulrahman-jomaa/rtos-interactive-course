@@ -182,9 +182,36 @@
       return el('tr', null, el('td', null, `${c.id}. ${c.title}`), el('td', null, Math.round(RT.lesson.chapterProgress(RT.chapters[c.id]) * 100) + '%'), el('td', null, q ? Math.round(q.best * 100) + '%' : '—'), el('td', null, q ? q.attempts : 0));
     });
     card.append(el('table', { class: 'table' }, el('tr', null, el('th', null, 'Chapter'), el('th', null, 'Progress'), el('th', null, 'Best quiz'), el('th', null, 'Attempts')), ...rows));
-    const pdfIn = el('input', { type: 'text', value: RT.store.setting('pdf') || '', placeholder: 'e.g. file:///C:/Users/you/Downloads/INFO-F-404_Z_15708_nbl.pdf', style: { width: '100%', padding: '6px', border: '1px solid var(--border)', borderRadius: '6px', background: 'var(--surface)' } });
-    pdfIn.addEventListener('change', () => RT.store.setting('pdf', pdfIn.value.trim() || undefined));
-    card.append(el('h3', null, 'Syllabus PDF location'), el('p', { class: 'muted' }, 'The "syllabus p.XX" links open this file at the right page. Paste the file:/// path (or a URL) of your own copy of the syllabus PDF. It is saved in this browser only.'), pdfIn);
+    // --- syllabus PDF: chosen file (stored in this browser) or typed path/URL ---
+    const P = RT.ui.pdf;
+    const pdfStatus = el('div', { class: 'info-panel' });
+    const pick = el('input', { type: 'file', accept: 'application/pdf,.pdf', style: { display: 'none' } });
+    const pickBtn = el('button', { class: 'btn', type: 'button' }, 'Choose your syllabus PDF…');
+    const forgetBtn = el('button', { class: 'btn ghost small', type: 'button' }, 'Forget the stored PDF');
+    const testBtn = el('button', { class: 'btn ghost small', type: 'button' }, 'Test: open page 23');
+    pickBtn.addEventListener('click', () => pick.click());
+    pick.addEventListener('change', async () => { const f = pick.files[0]; if (!f) return; try { await P.choose(f); } catch (e) { alert('Could not store the file in this browser: ' + e.message); } showPdf(); });
+    forgetBtn.addEventListener('click', async () => { await P.forget(); showPdf(); });
+    testBtn.addEventListener('click', () => { const u = RT.ui.pdfUrl(23); if (u) window.open(u, '_blank', 'noopener'); });
+    const pdfIn = el('input', { type: 'text', value: P.path(), placeholder: 'file:///C:/Users/you/Downloads/syllabus.pdf  or  https://…', style: { width: '100%', padding: '6px', border: '1px solid var(--border)', borderRadius: '6px', background: 'var(--surface)', color: 'var(--text)' } });
+    pdfIn.addEventListener('change', () => { const v = P.normalize(pdfIn.value); pdfIn.value = v; RT.store.setting('pdf', v || undefined); showPdf(); });
+    function showPdf() {
+      const f = P.file(), p = P.path();
+      let msg;
+      if (f) msg = `<b style="color:var(--ok)">✓ Using “${f.name}”</b> (${(f.size / 1048576).toFixed(1)} MB), stored in this browser only. Page links open it at the right page.`;
+      else if (p && P.pathBlocked()) msg = `<b style="color:var(--bad)">This path cannot be opened from the website.</b> Browsers never let a web page (https://) open a file on your disk (file:///). Use “Choose your syllabus PDF…” above instead. The typed path only works when you open index.html directly from your computer.`;
+      else if (p) msg = `<b style="color:var(--ok)">✓ Using the path below.</b> If a link shows an error, check that the file exists at that exact location.`;
+      else msg = 'No PDF set yet: page links lead here.';
+      pdfStatus.innerHTML = msg;
+      forgetBtn.style.display = f ? '' : 'none';
+      testBtn.style.display = RT.ui.pdfUrl(23) ? '' : 'none';
+    }
+    card.append(el('h3', null, 'Syllabus PDF'),
+      el('p', { class: 'muted' }, 'The “syllabus p.XX” links can open your own copy of the syllabus at the right page. Choose the PDF once: it is kept in this browser (nothing is uploaded) and used on every visit.'),
+      el('div', { class: 'btn-row' }, pickBtn, testBtn, forgetBtn, pick), pdfStatus,
+      el('details', null, el('summary', { style: { cursor: 'pointer' } }, 'Or type a path / URL instead'),
+        el('p', { class: 'muted', style: { fontSize: '13.5px' } }, 'A file:/// path only works when you open index.html from your disk, not on the website. Typos like “file///” or a plain C:\\… path are corrected automatically. A chosen file (above) takes priority.'), pdfIn));
+    P.ready.then(showPdf);
     const exp = el('button', { class: 'btn ghost', type: 'button' }, 'Export progress (.json)');
     exp.addEventListener('click', () => { const a = el('a', { href: URL.createObjectURL(new Blob([RT.store.exportJSON()], { type: 'application/json' })), download: 'rtos-progress.json' }); document.body.append(a); a.click(); a.remove(); });
     const imp = el('input', { type: 'file', accept: '.json', style: { display: 'none' } });

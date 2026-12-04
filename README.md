@@ -20,7 +20,7 @@ Every chapter follows the same loop: short rigorous text → an interactive simu
 
 Also: a scheduler sandbox, a mixed-exam generator with a weak-topic dashboard, and a reference page (glossary, symbols, searchable index, appendices).
 
-Progress is stored in your browser only (`localStorage`); export/import is available under *Progress & settings*. To make the "syllabus p.XX" links open your own copy of the PDF, paste its location there.
+Progress is stored in your browser only (`localStorage`); export/import is available under *Progress & settings*. To make the "syllabus p.XX" links open your own copy of the PDF at the right page, choose the file once there ("Choose your syllabus PDF…"); it is kept in your browser (IndexedDB) and never uploaded. Typing a `file:///` path only works when `index.html` is opened from disk, because browsers block local-file links from web pages.
 
 ## Running locally
 
